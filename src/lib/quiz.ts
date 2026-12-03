@@ -35,6 +35,7 @@ export function prepareQuizSession(chunkQuestions: RawQuestion[]): QuizQuestion[
   return shuffleArray(chunkQuestions).map((item) => {
     const taggedOptions = item.options.map((text, index) => ({
       text,
+      originalIndex: index,
       isCorrect: index === item.correctIndex,
     }))
     const shuffledOptions = shuffleArray(taggedOptions)
@@ -44,6 +45,7 @@ export function prepareQuizSession(chunkQuestions: RawQuestion[]): QuizQuestion[
       id: item.id,
       question: item.question,
       options: shuffledOptions.map((opt) => opt.text),
+      optionOrder: shuffledOptions.map((opt) => opt.originalIndex),
       correctIndex,
     }
   })

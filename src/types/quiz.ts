@@ -1,3 +1,5 @@
+export type QuizLang = 'en' | 'ru'
+
 export interface RawQuestion {
   id: number
   question: string
@@ -5,10 +7,17 @@ export interface RawQuestion {
   correctIndex: number
 }
 
+export interface TranslatedQuestion {
+  id: number
+  question: string
+  options: string[]
+}
+
 export interface QuizQuestion {
   id: number
   question: string
   options: string[]
+  optionOrder: number[]
   correctIndex: number
 }
 

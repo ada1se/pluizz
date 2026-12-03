@@ -1,4 +1,10 @@
-import type { RawQuestion, SubjectCode, SubjectMeta } from '@/types/quiz'
+import type {
+  QuizLang,
+  RawQuestion,
+  SubjectCode,
+  SubjectMeta,
+  TranslatedQuestion,
+} from '@/types/quiz'
 
 export const SUBJECTS: SubjectMeta[] = [
   {
@@ -48,7 +54,24 @@ const SUBJECT_LOADERS: Record<SubjectCode, () => Promise<{ default: RawQuestion[
   '090': () => import('@/data/090.json'),
 }
 
+// Russian translations are discovered at build time; subjects without a file fall back to English.
+const RU_LOADERS = import.meta.glob<{ default: TranslatedQuestion[] }>('../data/*.ru.json')
+
+export function hasTranslation(code: SubjectCode, lang: QuizLang): boolean {
+  if (lang === 'en') return true
+  return `../data/${code}.ru.json` in RU_LOADERS
+}
+
 export async function loadSubjectQuestions(code: SubjectCode): Promise<RawQuestion[]> {
   const mod = await SUBJECT_LOADERS[code]()
   return mod.default
+}
+
+export async function loadSubjectTranslation(
+  code: SubjectCode,
+): Promise<Map<number, TranslatedQuestion> | null> {
+  const loader = RU_LOADERS[`../data/${code}.ru.json`]
+  if (!loader) return null
+  const mod = await loader()
+  return new Map(mod.default.map((item) => [item.id, item]))
 }
