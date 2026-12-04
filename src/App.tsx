@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Check, ChevronDown, ChevronUp, Home, RotateCcw, X } from 'lucide-react'
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Home,
+  RotateCcw,
+  X,
+} from 'lucide-react'
 import { LangToggle } from '@/components/LangToggle'
 import { RichContent } from '@/components/RichContent'
 import { Button } from '@/components/ui/button'
@@ -49,8 +58,8 @@ export function App() {
   const [delaySeconds, setDelaySeconds] = useState<number>(2)
   const [questions, setQuestions] = useState<QuizQuestion[]>([])
   const [currentIndex, setCurrentIndex] = useState(0)
-  const [selectedIndex, setSelectedIndex] = useState<number | null>(null)
-  const [records, setRecords] = useState<QuizAnswerRecord[]>([])
+  const [furthestIndex, setFurthestIndex] = useState(0)
+  const [recordsByIndex, setRecordsByIndex] = useState<Record<number, QuizAnswerRecord>>({})
   const [showMistakes, setShowMistakes] = useState(false)
 
   const t = UI_TEXT[lang]
@@ -133,7 +142,20 @@ export function App() {
   )
   const activeChunk = questionChunks[selectedChunkId] ?? questionChunks[0]
   const currentQuestion = questions[currentIndex]
-  const submitted = selectedIndex !== null
+  const currentRecord = recordsByIndex[currentIndex]
+  const selectedIndex = currentRecord?.selectedIndex ?? null
+  const submitted = currentRecord !== undefined
+  const isReviewingPast = currentIndex < furthestIndex
+  const canGoBack = currentIndex > 0
+  const canGoForward = isReviewingPast
+
+  const records = useMemo(
+    () =>
+      questions
+        .map((_, idx) => recordsByIndex[idx])
+        .filter((record): record is QuizAnswerRecord => record !== undefined),
+    [questions, recordsByIndex],
+  )
 
   const selectSubject = useCallback((code: SubjectCode) => {
     setSelectedSubjectCode(code)
@@ -148,8 +170,8 @@ export function App() {
       setSelectedChunkId(chunk.id)
       setQuestions(prepareQuizSession(chunk.questions))
       setCurrentIndex(0)
-      setSelectedIndex(null)
-      setRecords([])
+      setFurthestIndex(0)
+      setRecordsByIndex({})
       setShowMistakes(false)
       setStage('quiz')
     },
@@ -159,8 +181,8 @@ export function App() {
   const goHome = useCallback(() => {
     setQuestions([])
     setCurrentIndex(0)
-    setSelectedIndex(null)
-    setRecords([])
+    setFurthestIndex(0)
+    setRecordsByIndex({})
     setShowMistakes(false)
     setStage('start')
   }, [])
@@ -174,8 +196,8 @@ export function App() {
     if (mistakeQuestions.length === 0) return
     setQuestions(prepareQuizSession(mistakeQuestions))
     setCurrentIndex(0)
-    setSelectedIndex(null)
-    setRecords([])
+    setFurthestIndex(0)
+    setRecordsByIndex({})
     setShowMistakes(false)
     setStage('quiz')
   }, [loadedQuestions, records])
@@ -184,17 +206,16 @@ export function App() {
     (optionIndex: number) => {
       if (!currentQuestion || submitted) return
       const isCorrect = optionIndex === currentQuestion.correctIndex
-      setSelectedIndex(optionIndex)
-      setRecords((prev) => [
+      setRecordsByIndex((prev) => ({
         ...prev,
-        {
+        [currentIndex]: {
           question: currentQuestion,
           selectedIndex: optionIndex,
           isCorrect,
         },
-      ])
+      }))
     },
-    [currentQuestion, submitted],
+    [currentIndex, currentQuestion, submitted],
   )
 
   const handleNext = useCallback(() => {
@@ -202,22 +223,36 @@ export function App() {
       setStage('result')
       return
     }
-    setCurrentIndex((prev) => prev + 1)
-    setSelectedIndex(null)
+    const nextIndex = currentIndex + 1
+    setFurthestIndex((prev) => Math.max(prev, nextIndex))
+    setCurrentIndex(nextIndex)
   }, [currentIndex, questions.length])
 
+  const goBack = useCallback(() => {
+    if (!canGoBack) return
+    if (submitted && currentIndex === furthestIndex && currentIndex + 1 < questions.length) {
+      setFurthestIndex(currentIndex + 1)
+    }
+    setCurrentIndex((prev) => Math.max(0, prev - 1))
+  }, [canGoBack, currentIndex, furthestIndex, questions.length, submitted])
+
+  const goForward = useCallback(() => {
+    if (!canGoForward) return
+    setCurrentIndex((prev) => Math.min(furthestIndex, prev + 1))
+  }, [canGoForward, furthestIndex])
+
   useEffect(() => {
-    if (stage !== 'quiz' || !submitted) return
+    if (stage !== 'quiz' || !submitted || isReviewingPast) return
 
     const timer = window.setTimeout(() => {
       handleNext()
     }, delaySeconds * 1000)
 
     return () => window.clearTimeout(timer)
-  }, [delaySeconds, handleNext, stage, submitted])
+  }, [delaySeconds, handleNext, isReviewingPast, stage, submitted])
 
   useEffect(() => {
-    if (stage !== 'quiz' || !currentQuestion || submitted) return
+    if (stage !== 'quiz' || !currentQuestion) return
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (
@@ -227,7 +262,19 @@ export function App() {
         return
       }
 
-      if (event.key >= '1' && event.key <= '4') {
+      if (event.key === 'ArrowLeft' && canGoBack) {
+        event.preventDefault()
+        goBack()
+        return
+      }
+
+      if (event.key === 'ArrowRight' && canGoForward) {
+        event.preventDefault()
+        goForward()
+        return
+      }
+
+      if (!submitted && event.key >= '1' && event.key <= '4') {
         const optionIndex = Number(event.key) - 1
         if (optionIndex < currentQuestion.options.length) {
           event.preventDefault()
@@ -238,7 +285,16 @@ export function App() {
 
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [currentQuestion, handleOptionClick, stage, submitted])
+  }, [
+    canGoBack,
+    canGoForward,
+    currentQuestion,
+    goBack,
+    goForward,
+    handleOptionClick,
+    stage,
+    submitted,
+  ])
 
   const correctCount = useMemo(
     () => records.filter((record) => record.isCorrect).length,
@@ -445,7 +501,7 @@ export function App() {
 
   if (!currentQuestion) return null
 
-  const progress = ((currentIndex + (submitted ? 1 : 0)) / questions.length) * 100
+  const progress = (records.length / questions.length) * 100
   const currentView = localize(currentQuestion)
 
   return (
@@ -562,6 +618,26 @@ export function App() {
                 </button>
               )
             })}
+          </div>
+          <div className="flex items-center justify-between pt-0.5">
+            <Button
+              variant="outline"
+              size="icon-sm"
+              disabled={!canGoBack}
+              onClick={goBack}
+              aria-label="Previous question"
+            >
+              <ArrowLeft className="size-4" />
+            </Button>
+            <Button
+              variant="outline"
+              size="icon-sm"
+              disabled={!canGoForward}
+              onClick={goForward}
+              aria-label="Next question"
+            >
+              <ArrowRight className="size-4" />
+            </Button>
           </div>
         </div>
       </main>
